@@ -10,7 +10,11 @@
 #include "../../Drivers.h"
 #include "../StepDirDriver.h"
 
-class StepDirGeneric : StepDirDriver {
+#if defined(WAERHERT) && defined(ESP32)
+  #include <MKSServoCAN.h>  // Include MKSServoCAN library
+#endif
+
+class StepDirGeneric : public StepDirDriver {
   public:
     // constructor
     StepDirGeneric(uint8_t axisNumber, const StepDirDriverPins *Pins, const StepDirDriverSettings *Settings);

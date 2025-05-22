@@ -87,6 +87,10 @@
   #define PINMAP_STR "MaxSTM v3"
   #include "Pins.MaxSTM.h"
 #endif
+#if PINMAP == WAERHERT
+  #define PINMAP_STR "WAERHERT"
+  #include "Pins.WAERHERT.h"
+#endif
 #ifndef PINMAP_STR
   #define PINMAP_STR "Unknown"
 #endif

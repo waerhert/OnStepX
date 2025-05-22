@@ -7,6 +7,18 @@
 
 #include "../../../../gpioEx/GpioEx.h"
 
+#define WAERHERT true
+#define ESP32 true
+
+#if defined(WAERHERT) && defined(ESP32)
+#include <TwaiCan.h>
+#include <MKSServoCAN.h>
+
+// CAN bus interface for MKSServoCAN
+static TwaiCan* canBus = nullptr;
+static bool mksServoCanInitialized = false;
+#endif
+
 // constructor
 StepDirGeneric::StepDirGeneric(uint8_t axisNumber, const StepDirDriverPins *Pins, const StepDirDriverSettings *Settings) {
   this->axisNumber = axisNumber;
@@ -20,6 +32,44 @@ StepDirGeneric::StepDirGeneric(uint8_t axisNumber, const StepDirDriverPins *Pins
 
 // setup driver
 bool StepDirGeneric::init() {
+
+  #if defined(WAERHERT) && defined(ESP32)
+  // Only initialize the MKSServoCAN library once
+  if (!mksServoCanInitialized && (axisNumber == 1 || axisNumber == 2)) {
+    // Initialize CAN bus for MKS Servo drivers
+    // Use the GPIO pins defined in Pins.WAERHERT.h
+    canBus = new TwaiCan(static_cast<gpio_num_t>(CAN_TX_PIN), static_cast<gpio_num_t>(CAN_RX_PIN));
+    
+    // Initialize MKSServoCAN with the CAN bus
+    if (MKSServoCAN::begin(canBus)) {
+      mksServoCanInitialized = true;
+      VF("MSG: MKSServoCAN initialized on GPIO "); V(CAN_TX_PIN); VF(" (TX) and GPIO "); V(CAN_RX_PIN); VLF(" (RX)");
+    } else {
+      VLF("ERR: MKSServoCAN initialization failed!");
+    }
+
+    /*
+    MKSServoCAN::setWorkMode(1, 2);
+    delay(100);
+    MKSServoCAN::pollResponses();
+    delay(100);
+    MKSServoCAN::setWorkMode(2, 2);
+    delay(100);
+    MKSServoCAN::pollResponses();
+    delay(100);
+    MKSServoCAN::enableMotor(1, true);
+    delay(100);
+    MKSServoCAN::enableMotor(2, true);
+    delay(100);
+    MKSServoCAN::setMicrostep(1, 1);
+    delay(100);
+    
+    delay(100);
+    */
+    MKSServoCAN::setMicrostep(2, 256);
+    MKSServoCAN::setMicrostep(1, 256);
+  }
+  #endif
 
   m0Pin = Pins->m0;
   m1Pin = Pins->m1;
@@ -95,11 +145,31 @@ bool StepDirGeneric::init() {
   // use low speed mode switch for TMC drivers or high speed otherwise
   modeSwitchAllowed = false;
   modeSwitchFastAllowed = microstepRatio != 1;
-
   return true;
 }
 
 IRAM_ATTR void StepDirGeneric::modeMicrostepTracking() {
+  #if defined(WAERHERT) && defined(ESP32)
+  // Send microstep command via MKSServoCAN for primary mount axes
+  if (mksServoCanInitialized && (axisNumber == 1 || axisNumber == 2)) {
+    // Get the microstep setting from Config.h via settings
+    uint16_t microsteps = settings.microsteps;
+    
+    // Make sure we have a valid microstep value
+    if (microsteps < 1) microsteps = 1;
+    
+    // Send command to set microsteps
+    MKSServoCAN::setMicrostep(axisNumber, microsteps );
+    //MKSServoCAN::pollResponses();
+    
+    #if DEBUG == VERBOSE
+      VF("MSG: StepDirGeneric"); V(axisNumber);
+      VF(", sending MKSServoCAN command to set tracking microstep mode to 1/"); VL(microsteps);
+    #endif
+  }
+  #endif
+
+  // Always set the physical pins for compatibility with all driver types
   if (m0Pin != OFF) digitalWriteF(m0Pin, microstepBitCodeM0);
   if (m1Pin != OFF) digitalWriteF(m1Pin, microstepBitCodeM1);
   digitalWriteEx(m2Pin, microstepBitCodeM2);
@@ -107,6 +177,30 @@ IRAM_ATTR void StepDirGeneric::modeMicrostepTracking() {
 
 IRAM_ATTR int StepDirGeneric::modeMicrostepSlewing() {
   if (microstepRatio > 1) {
+    #if defined(WAERHERT) && defined(ESP32)
+    // Send microstep command via MKSServoCAN for primary mount axes
+    if (mksServoCanInitialized && (axisNumber == 1 || axisNumber == 2)) {
+      // For slewing, use the microstepsSlewing setting from Config.h via settings
+      uint16_t microsteps = settings.microstepsSlewing;
+      
+      // If slewing microsteps not defined, use regular microsteps
+      if (microsteps < 1) microsteps = settings.microsteps;
+      
+      // Make sure we have a valid microstep value
+      if (microsteps < 1) microsteps = 1;
+      
+      // Send command to set microsteps for slewing
+      MKSServoCAN::setMicrostep(axisNumber, microsteps );
+      //MKSServoCAN::pollResponses();
+      
+      #if DEBUG == VERBOSE
+        VF("MSG: StepDirGeneric"); V(axisNumber);
+        VF(", sending MKSServoCAN command to set slewing microstep mode to 1/"); VL(microsteps);
+      #endif
+    }
+    #endif
+
+    // Always set the physical pins for compatibility with all driver types
     if (m0Pin != OFF) digitalWriteF(m0Pin, microstepBitCodeGotoM0);
     if (m1Pin != OFF) digitalWriteF(m1Pin, microstepBitCodeGotoM1);
     digitalWriteEx(m2Pin, microstepBitCodeGotoM2);
@@ -124,6 +218,26 @@ void StepDirGeneric::modeDecaySlewing() {
   if (settings.decaySlewing == OFF) return;
   int8_t state = getDecayPinState(settings.decaySlewing);
   if (state != OFF) digitalWriteEx(decayPin, state);
+}
+
+void StepDirGeneric::readStatus() {
+  #if defined(WAERHERT) && defined(ESP32)
+  // Poll for CAN bus responses if using MKSServoCAN
+  if (mksServoCanInitialized && (axisNumber == 1)) {
+    // Only check once per cycle (from axis 1)
+    // MKSServoCAN::pollResponses();
+  }
+  #endif
+
+  // Initialize status fields
+  status.outputA.shortToGround = false;
+  status.outputA.openLoad = false;
+  status.outputB.shortToGround = false;
+  status.outputB.openLoad = false;
+  status.overTemperatureWarning = false;
+  status.overTemperature = false;
+  //status.standstill = true;
+  status.fault = false;
 }
 
 int8_t StepDirGeneric::getDecayPinState(int8_t decay) {
