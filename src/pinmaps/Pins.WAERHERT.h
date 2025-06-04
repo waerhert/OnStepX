@@ -3,6 +3,8 @@
 #pragma once
 
 #if defined(ESP32)
+// Warning this relies on a fix in Mount.cpp where positions are only saved every 30 seconds to "NVRAM"
+#define NV_ENDURANCE                  NVE_VHIGH
 
 // Serial0: RX Pin GPIO3, TX Pin GPIO1 (not connected on WAERHERT)
 // Serial hardware UART for MODBUS (RS485): RX Pin GPIO16, TX Pin GPIO17

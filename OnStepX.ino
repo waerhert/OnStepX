@@ -47,7 +47,6 @@
 #define FirmwareVersionPatch        "x"    // for example major.minor patch: 10.03c
 #define FirmwareVersionConfig       6      // internal, for tracking configuration file changes
 
-#include "src/lib/AP33772/AP33772.h"
 #include "src/Common.h"
 #include "src/Validate.h"
 #include "src/lib/nv/Nv.h"
@@ -58,8 +57,6 @@
 extern Telescope telescope;
 
 #include "src/plugins/Plugins.config.h"
-
-AP33772 usbpd; // Automatically wire to Wire0
 
 #if DEBUG == PROFILER
   extern void profiler();
@@ -99,17 +96,6 @@ void setup() {
   VLF("MSG: System, HAL initialize");
   HAL_INIT();
   WIRE_INIT();
-  
-  delay(100);
-
- // VF("MSG: OnStepX, I2C_SDA_PIN "); VLF(I2C_SDA_PIN);
- // VF("MSG: OnStepX, I2C_SCL_PIN "); VLF(I2C_SCL_PIN);
-
-  
-  usbpd.begin();
-  usbpd.setVoltage(12000); //Set voltage at 12V
-  usbpd.setMaxCurrent(2000); //Set max Amps to 2A
-  usbpd.printPDO();
 
   if (!nv.init()) {
     DLF("ERR: Setup, NV (EEPROM/FRAM/Flash/etc.) device not found!");
