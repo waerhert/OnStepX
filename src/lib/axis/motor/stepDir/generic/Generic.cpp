@@ -66,8 +66,8 @@ bool StepDirGeneric::init() {
     
     delay(100);
     */
-    MKSServoCAN::setMicrostep(2, 256);
-    MKSServoCAN::setMicrostep(1, 256);
+    uint16_t microsteps = settings.microsteps;
+    MKSServoCAN::setMicrostep(axisNumber, microsteps);
   }
   #endif
 

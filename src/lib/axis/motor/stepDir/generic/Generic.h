@@ -38,7 +38,7 @@ class StepDirGeneric : public StepDirDriver {
     void modeDecaySlewing();
 
     // read status info. from driver
-    inline void readStatus() {};
+    inline void readStatus();
 
   private:
 
