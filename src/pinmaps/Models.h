@@ -91,6 +91,10 @@
   #define PINMAP_STR "SAL-XB1"
   #include "Pins.SAL_XB1.h"
 #endif
+#if PINMAP == WAERHERT
+  #define PINMAP_STR "WAERHERT"
+  #include "Pins.WAERHERT.h"
+#endif
 #ifndef PINMAP_STR
   #define PINMAP_STR "Unknown"
 #endif
