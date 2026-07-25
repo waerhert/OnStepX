@@ -10,6 +10,17 @@
  * ADJUST THE FOLLOWING TO CONFIGURE YOUR CONTROLLER FEATURES ----------------------------------------------------------------------
  * <-Req'd = always must set, <-Often = usually must set, Option = optional, Adjust = adjust as req'd, Infreq = infrequently changed
 */
+
+// Include local secrets (WiFi credentials, etc.) if the file exists.
+// Copy LocalSecrets.template.h to LocalSecrets.h and fill in your values.
+// LocalSecrets.h is gitignored and never committed.
+#if __has_include("LocalSecrets.h")
+  #include "LocalSecrets.h"
+#endif
+
+// WiFi: never start the soft-AP if the station fails; keep retrying forever.
+#define STA_AP_FALLBACK          false
+
 //      Parameter Name              Value   Default  Notes                                                                      Hint
 
 // =================================================================================================================================
