@@ -6,6 +6,10 @@
 // Warning this relies on a fix in Mount.cpp where positions are only saved every 30 seconds to "NVRAM"
 #define NV_ENDURANCE                  NVE_VHIGH
 
+// Board USB Power Delivery negotiation (AP33772) runs at this early board hook (see waerhert/WaerhertPD.cpp)
+extern void waerhertBoardInit();
+#define PIN_INIT() waerhertBoardInit()
+
 // Serial0: RX Pin GPIO3, TX Pin GPIO1 (not connected on WAERHERT)
 // Serial hardware UART for MODBUS (RS485): RX Pin GPIO16, TX Pin GPIO17
 // CAN bus: TX Pin GPIO18, RX Pin GPIO8
