@@ -146,6 +146,10 @@
 #define STA_AUTO_RECONNECT            true                        // automatically reconnect if connection is dropped
 #endif
 
+#ifndef STA_CONNECT_DIAGNOSTICS
+#define STA_CONNECT_DIAGNOSTICS       false                       // ESP32: log station connect/disconnect-reason events
+#endif
+
 #ifndef TIME_IP_ADDR
 #define TIME_IP_ADDR                  {129,6,15,28}               // for NTP if enabled we often use an address like
 #endif                                                            // time-a-g.nist.gov at 129,6,15,28 or 129,6,15,29, 129,6,15,30, etc.

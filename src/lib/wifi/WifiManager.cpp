@@ -10,6 +10,52 @@
   void reconnectStationWrapper() { wifiManager.reconnectStation(); }
 #endif
 
+// optional station connect diagnostics (ESP32, default off): logs association and disconnect reasons
+#if defined(ESP32) && STA_CONNECT_DIAGNOSTICS == true
+  static uint8_t lastStationDisconnectReason = 0;
+  static bool wifiEventDiagnosticsRegistered = false;
+
+  static const char *wifiAuthModeName(uint8_t authMode) {
+    switch ((wifi_auth_mode_t)authMode) {
+      case WIFI_AUTH_OPEN: return "OPEN";
+      case WIFI_AUTH_WEP: return "WEP";
+      case WIFI_AUTH_WPA_PSK: return "WPA";
+      case WIFI_AUTH_WPA2_PSK: return "WPA2";
+      case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
+      case WIFI_AUTH_WPA3_PSK: return "WPA3";
+      case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/WPA3";
+      default: return "UNKNOWN";
+    }
+  }
+
+  static void stationConnectedEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+    (void)event; lastStationDisconnectReason = 0;
+    VF("MSG: WiFi, Station connected CH "); V(info.wifi_sta_connected.channel);
+    VF(" AUTH "); VL(wifiAuthModeName(info.wifi_sta_connected.authmode));
+  }
+
+  static void stationDisconnectedEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+    (void)event; lastStationDisconnectReason = info.wifi_sta_disconnected.reason;
+    VF("WRN: WiFi, Station disconnected reason="); V(lastStationDisconnectReason);
+    VF(" "); VL(WiFi.disconnectReasonName((wifi_err_reason_t)lastStationDisconnectReason));
+  }
+
+  static void stationGotIpEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+    (void)event;
+    VF("MSG: WiFi, Station got IP "); VL(IPAddress(info.got_ip.ip_info.ip.addr).toString().c_str());
+  }
+
+  static void registerWifiEventDiagnostics() {
+    if (wifiEventDiagnosticsRegistered) return;
+    WiFi.onEvent(stationConnectedEvent, ARDUINO_EVENT_WIFI_STA_CONNECTED);
+    WiFi.onEvent(stationDisconnectedEvent, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+    WiFi.onEvent(stationGotIpEvent, ARDUINO_EVENT_WIFI_STA_GOT_IP);
+    wifiEventDiagnosticsRegistered = true;
+  }
+#else
+  static void registerWifiEventDiagnostics() {}
+#endif
+
 bool WifiManager::init() {
   if (!active) {
 
@@ -37,24 +83,28 @@ bool WifiManager::init() {
       settings.accessPointEnabled = true;
     }
 
+    registerWifiEventDiagnostics();
+
   TryAgain:
+    // set the WiFi mode BEFORE softAP()/begin(); on ESP32 core 3.x the reverse order is a known association-flakiness source
     if (settings.accessPointEnabled && !settings.stationEnabled) {
+      WiFi.mode(WIFI_AP);
       VF("MSG: WiFi, starting Soft AP for SSID "); V(settings.ap.ssid); V(" PWD "); V(settings.ap.pwd); V(" CH "); VL(settings.ap.channel);
       WiFi.softAP(settings.ap.ssid, settings.ap.pwd, settings.ap.channel);
       #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32C3)
         WiFi.setTxPower(WIFI_POWER_8_5dBm);
       #endif
-      WiFi.mode(WIFI_AP);
     } else
     if (!settings.accessPointEnabled && settings.stationEnabled) {
+      WiFi.mode(WIFI_STA);
       VF("MSG: WiFi, starting Station for SSID "); V(sta->ssid); V(" PWD "); VL(staPwd->password);
       WiFi.begin(sta->ssid, staPwd->password);
       #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32C3)
         WiFi.setTxPower(WIFI_POWER_8_5dBm);
       #endif
-      WiFi.mode(WIFI_STA);
     } else
     if (settings.accessPointEnabled && settings.stationEnabled) {
+      WiFi.mode(WIFI_AP_STA);
       VF("MSG: WiFi, starting Soft AP for SSID "); V(settings.ap.ssid); V(" PWD "); V(settings.ap.pwd); V(" CH "); VL(settings.ap.channel);
       WiFi.softAP(settings.ap.ssid, settings.ap.pwd, settings.ap.channel);
       VF("MSG: WiFi, starting Station for SSID "); V(sta->ssid); V(" PWD "); VL(staPwd->password);
@@ -62,7 +112,6 @@ bool WifiManager::init() {
       #if defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32C3)
         WiFi.setTxPower(WIFI_POWER_8_5dBm);
       #endif
-      WiFi.mode(WIFI_AP_STA);
     }
 
     // Keep command links responsive; ESP cores may enable modem sleep by default.
@@ -77,18 +126,25 @@ bool WifiManager::init() {
     if (settings.stationEnabled && !sta->dhcpEnabled) WiFi.config(sta_ip, sta_gw, sta_sn);
     if (settings.accessPointEnabled) WiFi.softAPConfig(ap_ip, ap_gw, ap_sn);
 
-    // wait for connection
+    // wait for connection (require a valid IP, not just association)
     if (settings.stationEnabled) {
-      for (int i = 0; i < 8; i++) if (WiFi.status() != WL_CONNECTED) delay(1000); else break;
+      for (int i = 0; i < 8; i++) {
+        IPAddress ip = WiFi.localIP();
+        if (WiFi.status() != WL_CONNECTED || !validip4(ip)) delay(1000); else break;
+      }
     }
 
-    if (settings.stationEnabled && WiFi.status() != WL_CONNECTED) {
+    IPAddress staIp = WiFi.localIP();
+    if (settings.stationEnabled && (WiFi.status() != WL_CONNECTED || !validip4(staIp))) {
 
       // if connection fails fall back to access-point mode
       if (settings.stationApFallback && !settings.accessPointEnabled) {
         VLF("MSG: WiFi, starting station failed");
         WiFi.disconnect();
-        delay(3000);
+        #if defined(ESP32)
+          WiFi.mode(WIFI_OFF);
+        #endif
+        delay(1000);
         VLF("MSG: WiFi, switching to SoftAP mode");
         settings.stationEnabled = false;
         settings.accessPointEnabled = true;
@@ -106,6 +162,13 @@ bool WifiManager::init() {
       }
     } else {
       active = true;
+
+      // capture the DHCP-assigned address so it can be reported/reused
+      if (settings.stationEnabled && sta->dhcpEnabled) {
+        IPAddress lip = WiFi.localIP(), lgw = WiFi.gatewayIP(), lsn = WiFi.subnetMask();
+        ip4toip4(sta->ip, lip); ip4toip4(sta->gw, lgw); ip4toip4(sta->sn, lsn);
+      }
+
       VLF("MSG: WiFi, started");
 
       #if MDNS_SERVER == ON && !defined(ESP8266)
