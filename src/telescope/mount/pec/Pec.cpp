@@ -15,7 +15,16 @@
   #include "../guide/Guide.h"
   #include "../park/Park.h"
 
-  #if (PEC_SENSE) == OFF
+  #ifndef PEC_SENSE_ENCODER
+    #define PEC_SENSE_ENCODER OFF
+  #endif
+  #if PEC_SENSE_ENCODER == ON
+    // Worm index level from an absolute encoder read over a read-only side channel (WAERHERT: 42AIM15
+    // via CAN). Returns true while within the once-per-rev index band; never commands motion.
+    extern bool pecEncoderIndexLevel();
+  #endif
+
+  #if (PEC_SENSE) == OFF && PEC_SENSE_ENCODER != ON
     bool wormSenseFirst = true;
   #else
     bool wormSenseFirst = false;
@@ -87,14 +96,16 @@
 
           if (!settings.recorded) settings.state = PEC_NONE;
 
-          #if (PEC_SENSE) == OFF
+          #if (PEC_SENSE) != OFF
+            VLF("MSG: Mount, PEC adding sense");
+            senseHandle = sense.add(PEC_SENSE_PIN, PEC_SENSE_INIT, PEC_SENSE);
+          #elif PEC_SENSE_ENCODER == ON
+            VLF("MSG: Mount, PEC using encoder index (read-only side channel)");
+          #else
             #if GOTO_FEATURE == ON
               park.settings.wormSensePositionSteps = 0;
             #endif
             settings.state = PEC_NONE;
-          #else
-            VLF("MSG: Mount, PEC adding sense");
-            senseHandle = sense.add(PEC_SENSE_PIN, PEC_SENSE_INIT, PEC_SENSE);
           #endif
 
           VF("MSG: Mount, PEC start monitor task (rate 10ms priority 3)... ");
@@ -117,12 +128,16 @@
     // keep track of our current step position, and when the step position on the worm wraps during playback
     long axis1Steps = axis1.getMotorPositionSteps();
 
-    #if (PEC_SENSE) == OFF
+    #if (PEC_SENSE) == OFF && PEC_SENSE_ENCODER != ON
       wormSenseFirst = true;
     #else
       static int lastState;
       lastState = wormIndexState;
-      wormIndexState = sense.isOn(senseHandle);
+      #if PEC_SENSE_ENCODER == ON
+        wormIndexState = pecEncoderIndexLevel();
+      #else
+        wormIndexState = sense.isOn(senseHandle);
+      #endif
 
       // digital or analog pec sense, with 60 second delay before redetect
       long dist;
@@ -132,6 +147,15 @@
 
       if (dist > stepsPerSiderealSecond*60.0 && wormIndexState != lastState && wormIndexState == true) {
         VLF("MSG: Mount, PEC index detected");
+        #if PEC_SENSE_ENCODER == ON
+          // report the true steps-per-worm-rotation between consecutive indexes (auto-measure aid)
+          static long lastIndexSteps = 0;
+          if (lastIndexSteps != 0) {
+            long measured = axis1Steps - lastIndexSteps; if (measured < 0) measured = -measured;
+            VF("MSG: Mount, PEC measured worm steps/rev = "); VL(measured);
+          }
+          lastIndexSteps = axis1Steps;
+        #endif
         wormSenseSteps = axis1Steps;
         wormSenseFirst = true;
         bufferStart = true;
@@ -144,14 +168,14 @@
     if (!wormSenseFirst) return;
 
     // worm step position corrected for any index found
-    #if (PEC_SENSE) == OFF
+    #if (PEC_SENSE) == OFF && PEC_SENSE_ENCODER != ON
       static long lastWormRotationSteps = wormRotationSteps;
     #endif
     wormRotationSteps = axis1Steps - wormSenseSteps;
     while (wormRotationSteps >= settings.wormRotationSteps) wormRotationSteps -= settings.wormRotationSteps;
     while (wormRotationSteps < 0) wormRotationSteps += settings.wormRotationSteps;
 
-    #if (PEC_SENSE) == OFF
+    #if (PEC_SENSE) == OFF && PEC_SENSE_ENCODER != ON
       if (wormRotationSteps - lastWormRotationSteps < 0) {
         VLF("MSG: Mount, PEC virtual index detected");
         bufferStart = true;

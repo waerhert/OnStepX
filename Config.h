@@ -61,6 +61,10 @@
 // NON-VOLATILE MEMORY ---------------------------------------- see https://onstep.groups.io/g/main/wiki/Configuration_Controller#NV
 #define NV_DRIVER              NV_DEFAULT // NV_DEF, Use platforms default non-volatile device to remember runtime settings.  Option
 
+// CAN --- read-only side channel to the servos' absolute encoders (motion stays step/dir; see waerhert/WaerhertBootEncoder.cpp)
+#define CAN_PLUS                CAN_ESP32 //    OFF, ESP32-S3 on-chip TWAI controller on CAN_TX_PIN/CAN_RX_PIN.                Option
+#define CAN_BAUD                   500000 // 1000000, must match both the 42AIM15 and MKS SERVO42D on the shared bus.         Option
+
 // =================================================================================================================================
 // MOUNT ===========================================================================================================================
 
@@ -203,6 +207,8 @@
 
 #define PEC_SENSE                     OFF //    OFF, HIGH. Senses the PEC signal rising edge or use LOW for falling edge.     Option
                                           //         Ignored in ALTAZM mode.
+#define PEC_SENSE_ENCODER              ON //    OFF, ON derives the worm index from the 42AIM15 absolute encoder over CAN
+                                          //         (read-only, no motion); see waerhert/WaerhertBootEncoder.cpp.
 #define PEC_BUFFER_SIZE_LIMIT         900 //    720, Seconds of PEC buffer allowed.                                           Infreq
 
 // TRACKING BEHAVIOUR ---------------------------------------- see https://onstep.groups.io/g/main/wiki/Configuration_Mount#TRACKING
